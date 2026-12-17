@@ -37,3 +37,9 @@ variable "subscription_id" {
 variable "cloudflare_zone_id" {
   type = string
 }
+
+# Off by default: Azure can only issue and renew the managed certificate while the CNAME is DNS only.
+variable "cname_proxied" {
+  type    = bool
+  default = false
+}

@@ -1,5 +1,3 @@
-# Test record in the documentation range (192.0.2.0/24): proves Terraform can manage
-# the zone, and the address can never belong to a real server.
 resource "cloudflare_dns_record" "test" {
   zone_id = var.cloudflare_zone_id
   name    = "test.ajwportfolio.uk"
@@ -10,14 +8,14 @@ resource "cloudflare_dns_record" "test" {
   comment = "Managed by Terraform"
 }
 
-# Browsers follow this to the app. DNS only: the CA has to see the direct CNAME to Azure to issue and renew the certificate.
+# Browsers follow this to the app. DNS only by default so Azure can issue and renew the certificate; proxied when cname_proxied is on, for post-quantum key exchange to visitors.
 resource "cloudflare_dns_record" "app_cname" {
   zone_id = var.cloudflare_zone_id
   name    = local.app_hostname
   type    = "CNAME"
-  content = "ca-secure-app-tf.purpledune-6218a530.uksouth.azurecontainerapps.io"
-  ttl     = 300
-  proxied = false
+  content = azurerm_container_app.app.ingress[0].fqdn
+  ttl     = var.cname_proxied ? 1 : 300 # proxied records always use Cloudflare's automatic TTL (1)
+  proxied = var.cname_proxied
   comment = "Managed by Terraform"
 }
 
