@@ -2,7 +2,7 @@
 resource "cloudflare_zone_setting" "min_tls_version" {
   zone_id    = var.cloudflare_zone_id
   setting_id = "min_tls_version"
-  value      = "1.3"  # 1.3 only: no downgrade to older versions, and every current browser supports it. Lower to 1.2 if older clients need access.
+  value      = "1.3" # 1.3 only: no downgrade to older versions, and every current browser supports it. Lower to 1.2 if older clients need access.
 }
 
 # Full (strict): Cloudflare connects to Azure over HTTPS and checks the certificate is valid and matches the name.
