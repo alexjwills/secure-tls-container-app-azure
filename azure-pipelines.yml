@@ -54,6 +54,9 @@ stages:
               TF_VAR_cname_proxied: $(cname_proxied)
               CLOUDFLARE_API_TOKEN: $(cloudflare_api_token)
               TF_IN_AUTOMATION: "true"
+              TF_VAR_database_enabled: $(database_enabled)
+              TF_VAR_my_object_id: $(my_object_id)
+              TF_VAR_my_upn: $(my_upn)
 
           - publish: infra/tfplan
             artifact: tfplan

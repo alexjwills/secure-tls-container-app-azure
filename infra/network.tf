@@ -36,3 +36,19 @@ resource "azurerm_subnet" "aca" {
     }
   }
 }
+
+# Delegated to PostgreSQL Flexible Server, which needs a subnet of its own.
+resource "azurerm_subnet" "db" {
+  name                 = "snet-postgres"
+  resource_group_name  = azurerm_resource_group.app.name
+  virtual_network_name = azurerm_virtual_network.app.name
+  address_prefixes     = ["10.20.2.0/24"]
+
+  delegation {
+    name = "postgres"
+    service_delegation {
+      name    = "Microsoft.DBforPostgreSQL/flexibleServers"
+      actions = ["Microsoft.Network/virtualNetworks/subnets/join/action"]
+    }
+  }
+}
