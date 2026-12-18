@@ -1,13 +1,3 @@
-resource "cloudflare_dns_record" "test" {
-  zone_id = var.cloudflare_zone_id
-  name    = "test.ajwportfolio.uk"
-  type    = "A"
-  content = "192.0.2.10"
-  ttl     = 300
-  proxied = false
-  comment = "Managed by Terraform"
-}
-
 # Browsers follow this to the app. DNS only by default so Azure can issue and renew the certificate; proxied when cname_proxied is on, for post-quantum key exchange to visitors.
 resource "cloudflare_dns_record" "app_cname" {
   zone_id = var.cloudflare_zone_id
