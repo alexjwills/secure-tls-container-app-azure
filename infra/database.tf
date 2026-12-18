@@ -91,6 +91,7 @@ resource "azurerm_container_app_job" "db_setup" {
   location                     = local.location
   resource_group_name          = azurerm_resource_group.app.name
   container_app_environment_id = azurerm_container_app_environment.app.id
+  workload_profile_name        = "Consumption"
   replica_timeout_in_seconds   = 300
   replica_retry_limit          = 0
   tags                         = local.tags
@@ -167,6 +168,7 @@ resource "azurerm_container_app_job" "db_test" {
   location                     = local.location
   resource_group_name          = azurerm_resource_group.app.name
   container_app_environment_id = azurerm_container_app_environment.app.id
+  workload_profile_name        = "Consumption"
   replica_timeout_in_seconds   = 300
   replica_retry_limit          = 0
   tags                         = local.tags
