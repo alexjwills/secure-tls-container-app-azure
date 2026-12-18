@@ -23,7 +23,7 @@ resource "azurerm_postgresql_flexible_server" "db" {
   resource_group_name           = azurerm_resource_group.app.name
   location                      = local.location
   version                       = "17"
-  sku_name                      = "B_Standard_B1ms"
+  sku_name                      = "GP_Standard_D2ds_v5" # Burstable sizes are blocked for new servers in UK South (SkuNotAvailable, December 2026); smallest General Purpose size instead
   storage_mb                    = 32768
   backup_retention_days         = 7
   delegated_subnet_id           = azurerm_subnet.db.id
