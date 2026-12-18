@@ -1,0 +1,60 @@
+# Plans every pull request to main, and every push to main, when the infrastructure changes.
+trigger:
+  branches:
+    include: [main]
+  paths:
+    include: [infra, azure-pipelines.yml]
+
+pr:
+  branches:
+    include: [main]
+  paths:
+    include: [infra, azure-pipelines.yml]
+
+pool:
+  vmImage: ubuntu-24.04
+
+variables:
+  - group: vg-secure-app-tf
+  - name: terraform_version
+    value: "1.17.2"
+  - name: terraform_sha256 # hash of the binary already on my PC, so a changed download is refused
+    value: "dbfef0be43ba2117481be510d3b83a2d8cdfa6ae7ec69c5aeb04b3947956ff7e"
+
+stages:
+  - stage: Plan
+    jobs:
+      - job: plan
+        steps:
+          - script: |
+              set -euo pipefail
+              curl -fsSLo terraform.zip "https://releases.hashicorp.com/terraform/$(terraform_version)/terraform_$(terraform_version)_linux_amd64.zip"
+              mkdir -p "$(Agent.ToolsDirectory)/terraform"
+              unzip -oq terraform.zip -d "$(Agent.ToolsDirectory)/terraform"
+              echo "$(terraform_sha256)  $(Agent.ToolsDirectory)/terraform/terraform" | sha256sum -c -
+              echo "##vso[task.prependpath]$(Agent.ToolsDirectory)/terraform"
+            displayName: Install Terraform (pinned, checksum checked)
+
+          - task: AzureCLI@2
+            displayName: terraform plan
+            inputs:
+              azureSubscription: sc-secure-app-tf
+              scriptType: bash
+              scriptLocation: inlineScript
+              workingDirectory: infra
+              inlineScript: |
+                set -euo pipefail
+                terraform init -input=false
+                terraform fmt -check -recursive
+                terraform validate
+                terraform plan -input=false -out=tfplan
+            env:
+              TF_VAR_subscription_id: $(subscription_id)
+              TF_VAR_cloudflare_zone_id: $(cloudflare_zone_id)
+              TF_VAR_cname_proxied: $(cname_proxied)
+              CLOUDFLARE_API_TOKEN: $(cloudflare_api_token)
+              TF_IN_AUTOMATION: "true"
+
+          - publish: infra/tfplan
+            artifact: tfplan
+            displayName: Save the plan for the apply stage
