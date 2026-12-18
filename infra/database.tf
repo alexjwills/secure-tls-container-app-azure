@@ -55,7 +55,7 @@ resource "azurerm_postgresql_flexible_server_database" "app" {
   collation = "en_US.utf8"
 }
 
-# Signs in to the server only to run the one-off setup job (stage 2).
+# Signs in to the server only to run the one-off setup job.
 resource "azurerm_user_assigned_identity" "db_admin" {
   count               = var.database_enabled ? 1 : 0
   name                = "id-db-admin-tf"
@@ -82,4 +82,80 @@ resource "azurerm_postgresql_flexible_server_active_directory_administrator" "db
   object_id           = azurerm_user_assigned_identity.db_admin[0].principal_id
   principal_name      = azurerm_user_assigned_identity.db_admin[0].name
   principal_type      = "ServicePrincipal"
+}
+
+# One-off setup inside the VNet, as the admin identity: creates the app's role and table. Terraform can't do this, as roles live in the database, not in Azure Resource Manager.
+resource "azurerm_container_app_job" "db_setup" {
+  count                        = var.database_enabled ? 1 : 0
+  name                         = "job-db-setup-tf"
+  location                     = local.location
+  resource_group_name          = azurerm_resource_group.app.name
+  container_app_environment_id = azurerm_container_app_environment.app.id
+  replica_timeout_in_seconds   = 300
+  replica_retry_limit          = 0
+  tags                         = local.tags
+
+  manual_trigger_config {
+    parallelism              = 1
+    replica_completion_count = 1
+  }
+
+  identity {
+    type         = "UserAssigned"
+    identity_ids = [azurerm_user_assigned_identity.db_admin[0].id]
+  }
+
+  template {
+    container {
+      name    = "psql"
+      image   = "docker.io/library/postgres:17-alpine"
+      cpu     = 0.25
+      memory  = "0.5Gi"
+      command = ["/bin/sh", "-c"]
+      args    = [local.db_setup_script]
+
+      env {
+        name  = "PGHOST"
+        value = azurerm_postgresql_flexible_server.db[0].fqdn
+      }
+      env {
+        name  = "PGUSER"
+        value = azurerm_user_assigned_identity.db_admin[0].name
+      }
+      env {
+        name  = "CLIENT_ID"
+        value = azurerm_user_assigned_identity.db_admin[0].client_id
+      }
+    }
+  }
+
+  # The identity must be a database administrator before the job can sign in.
+  depends_on = [azurerm_postgresql_flexible_server_active_directory_administrator.db_admin]
+}
+
+locals {
+  # Gets a PostgreSQL token from the job's managed identity and uses it as the password; nothing is stored.
+  db_setup_script = <<-EOT
+    set -eu
+    TOKEN=$(wget -qO- --header "X-IDENTITY-HEADER: $IDENTITY_HEADER" \
+      "$IDENTITY_ENDPOINT?resource=https://ossrdbms-aad.database.windows.net&api-version=2019-08-01&client_id=$CLIENT_ID" \
+      | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p')
+    export PGPASSWORD="$TOKEN" PGSSLMODE=require
+
+    psql -d postgres -tAc "select 1 from pg_roles where rolname = 'id-secure-app-tf'" | grep -q 1 \
+      || psql -d postgres -v ON_ERROR_STOP=1 -c "select * from pgaadauth_create_principal('id-secure-app-tf', false, false);"
+
+    psql -d appdb -v ON_ERROR_STOP=1 <<'SQL'
+    CREATE TABLE IF NOT EXISTS visits (
+      id         bigserial PRIMARY KEY,
+      visited_at timestamptz NOT NULL DEFAULT now(),
+      host       text
+    );
+    GRANT CONNECT ON DATABASE appdb TO "id-secure-app-tf";
+    GRANT USAGE ON SCHEMA public TO "id-secure-app-tf";
+    GRANT SELECT, INSERT ON visits TO "id-secure-app-tf";
+    GRANT USAGE ON SEQUENCE visits_id_seq TO "id-secure-app-tf";
+    SQL
+    echo "setup complete"
+  EOT
 }
