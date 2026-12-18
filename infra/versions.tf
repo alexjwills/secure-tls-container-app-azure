@@ -43,3 +43,18 @@ variable "cname_proxied" {
   type    = bool
   default = false
 }
+
+# Off by default: the PostgreSQL server bills by the hour.
+variable "database_enabled" {
+  type    = bool
+  default = false
+}
+
+# My Entra user, made a database administrator. Kept out of the repo, set in the variable group.
+variable "my_object_id" {
+  type = string
+}
+
+variable "my_upn" {
+  type = string
+}
