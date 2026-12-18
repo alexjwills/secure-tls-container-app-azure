@@ -58,3 +58,42 @@ stages:
           - publish: infra/tfplan
             artifact: tfplan
             displayName: Save the plan for the apply stage
+  
+  - stage: Apply
+    dependsOn: Plan
+    # Only after a merge to main: pull requests stop at the plan.
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'), ne(variables['Build.Reason'], 'PullRequest'))
+    jobs:
+      - deployment: apply
+        environment: prod
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+                - download: current
+                  artifact: tfplan
+
+                - script: |
+                    set -euo pipefail
+                    curl -fsSLo terraform.zip "https://releases.hashicorp.com/terraform/$(terraform_version)/terraform_$(terraform_version)_linux_amd64.zip"
+                    mkdir -p "$(Agent.ToolsDirectory)/terraform"
+                    unzip -oq terraform.zip -d "$(Agent.ToolsDirectory)/terraform"
+                    echo "$(terraform_sha256)  $(Agent.ToolsDirectory)/terraform/terraform" | sha256sum -c -
+                    echo "##vso[task.prependpath]$(Agent.ToolsDirectory)/terraform"
+                  displayName: Install Terraform (pinned, checksum checked)
+
+                - task: AzureCLI@2
+                  displayName: terraform apply
+                  inputs:
+                    azureSubscription: sc-secure-app-tf
+                    scriptType: bash
+                    scriptLocation: inlineScript
+                    workingDirectory: infra
+                    inlineScript: |
+                      set -euo pipefail
+                      terraform init -input=false
+                      terraform apply -input=false "$(Pipeline.Workspace)/tfplan/tfplan"
+                  env:
+                    CLOUDFLARE_API_TOKEN: $(cloudflare_api_token)
+                    TF_IN_AUTOMATION: "true"  
