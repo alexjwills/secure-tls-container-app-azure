@@ -159,3 +159,78 @@ locals {
     echo "setup complete"
   EOT
 }
+
+# Proves the app's identity can add and read visits, and is refused anything else.
+resource "azurerm_container_app_job" "db_test" {
+  count                        = var.database_enabled ? 1 : 0
+  name                         = "job-db-test-tf"
+  location                     = local.location
+  resource_group_name          = azurerm_resource_group.app.name
+  container_app_environment_id = azurerm_container_app_environment.app.id
+  replica_timeout_in_seconds   = 300
+  replica_retry_limit          = 0
+  tags                         = local.tags
+
+  manual_trigger_config {
+    parallelism              = 1
+    replica_completion_count = 1
+  }
+
+  identity {
+    type         = "UserAssigned"
+    identity_ids = [azurerm_user_assigned_identity.app.id]
+  }
+
+  template {
+    container {
+      name    = "psql"
+      image   = "docker.io/library/postgres:17-alpine"
+      cpu     = 0.25
+      memory  = "0.5Gi"
+      command = ["/bin/sh", "-c"]
+      args    = [local.db_test_script]
+
+      env {
+        name  = "PGHOST"
+        value = azurerm_postgresql_flexible_server.db[0].fqdn
+      }
+      env {
+        name  = "PGUSER"
+        value = azurerm_user_assigned_identity.app.name
+      }
+      env {
+        name  = "CLIENT_ID"
+        value = azurerm_user_assigned_identity.app.client_id
+      }
+    }
+  }
+
+  depends_on = [azurerm_container_app_job.db_setup]
+}
+
+locals {
+  # Signs in as the app's identity; each refused action must be refused, or the test fails.
+  db_test_script = <<-EOT
+    set -eu
+    TOKEN=$(wget -qO- --header "X-IDENTITY-HEADER: $IDENTITY_HEADER" \
+      "$IDENTITY_ENDPOINT?resource=https://ossrdbms-aad.database.windows.net&api-version=2019-08-01&client_id=$CLIENT_ID" \
+      | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p')
+    export PGPASSWORD="$TOKEN" PGSSLMODE=require
+
+    psql -d appdb -v ON_ERROR_STOP=1 -c "INSERT INTO visits (host) VALUES ('job-db-test');"
+    echo "rows in visits: $(psql -d appdb -tAc 'SELECT count(*) FROM visits;')"
+
+    if psql -d appdb -v ON_ERROR_STOP=1 -c "DELETE FROM visits;" 2>&1; then
+      echo "UNEXPECTED: delete was allowed"; exit 1
+    else
+      echo "delete refused, as expected"
+    fi
+
+    if psql -d appdb -v ON_ERROR_STOP=1 -c "CREATE TABLE not_allowed (id int);" 2>&1; then
+      echo "UNEXPECTED: create table was allowed"; exit 1
+    else
+      echo "create table refused, as expected"
+    fi
+    echo "test complete"
+  EOT
+}
