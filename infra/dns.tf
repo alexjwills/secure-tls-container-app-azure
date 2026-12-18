@@ -29,3 +29,14 @@ resource "cloudflare_dns_record" "app_asuid" {
   proxied = false
   comment = "Managed by Terraform"
 }
+
+# Signs every record in the zone, so resolvers can check answers came from my zone and weren't forged on the way.
+resource "cloudflare_zone_dnssec" "zone" {
+  zone_id = var.cloudflare_zone_id
+  status  = "active"
+}
+
+# The record .uk must publish: a fingerprint of the zone's key, linking the chain of trust from the root down to this zone.
+output "dnssec_ds" {
+  value = cloudflare_zone_dnssec.zone.ds
+}
