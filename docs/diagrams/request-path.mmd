@@ -1,0 +1,5 @@
+flowchart LR
+    V[Visitor] -->|"TLS 1.3<br/>X25519MLKEM768"| CF[Cloudflare<br/>proxy]
+    CF -->|"TLS 1.3<br/>X25519"| ING[Container Apps ingress<br/>managed certificate]
+    ING --> APP[Container app<br/>10.20.1.0/24]
+    APP -->|"Entra token"| PG[(PostgreSQL<br/>private, 10.20.2.0/24)]

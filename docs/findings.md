@@ -1,0 +1,59 @@
+# Findings
+
+Faults I hit while building this, in the order they came up.
+
+## Custom domain validation failed on the first apply
+
+- Symptom: `InvalidCustomHostNameValidation` when adding the custom domain.
+- Checks: `dig TXT` showed the `asuid` record, but it had only just been created.
+- Cause: Azure checked for the record before it had propagated.
+- Fix: ran the apply again once the record resolved.
+
+## Managed certificate created but not bound
+
+- Symptom: the certificate existed, but the hostname had no binding.
+- Checks: in azurerm 5.15 the binding is read-only.
+- Cause: the provider can't set it.
+- Fix: one `az containerapp hostname bind`, with `lifecycle { ignore_changes }` on the attribute so Terraform leaves it alone.
+
+## Zone settings returned 403
+
+- Symptom: Cloudflare error 9109 when applying `zone-settings.tf`.
+- Checks: the token only had DNS Edit.
+- Cause: zone settings need their own permission.
+- Fix: added Zone Settings Edit and nothing broader.
+
+## TTL changed on every plan
+
+- Symptom: each plan wanted to change the CNAME's TTL.
+- Checks: Cloudflare showed a TTL of 1 on the record.
+- Cause: proxied records always use automatic TTL, which the API reports as 1.
+- Fix: `ttl = var.cname_proxied ? 1 : 300`.
+
+## SSL mode didn't stick
+
+- Symptom: Cloudflare kept its own SSL mode after apply.
+- Checks: automatic SSL/TLS mode was still on for the zone.
+- Cause: automatic mode overrides a mode set by hand or by the API.
+- Fix: `ssl_automatic_mode = "custom"`.
+
+## A literal variable name reached Terraform
+
+- Symptom: Terraform received `$(database_enabled)` as a value.
+- Checks: the variable wasn't in the variable group.
+- Cause: Azure Pipelines leaves an undefined macro as plain text.
+- Fix: added the variable to the group.
+
+## PostgreSQL SKU not available
+
+- Symptom: `SkuNotAvailable` for Burstable B1ms.
+- Checks: looked up other SKUs and their price with the Azure Retail Prices API.
+- Cause: B1ms wasn't offered to my subscription in that region.
+- Fix: `GP_Standard_D2ds_v5`, destroyed after each test.
+
+## Jobs drifted after apply
+
+- Symptom: each plan wanted to change both jobs' workload profile.
+- Checks: Azure had set `Consumption` on them.
+- Cause: in a workload profiles environment, Azure fills in the profile if Terraform doesn't.
+- Fix: `workload_profile_name = "Consumption"` on both jobs.
