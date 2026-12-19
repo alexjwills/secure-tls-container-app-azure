@@ -30,11 +30,11 @@ Faults I hit while building this, in the order they came up.
 - Cause: proxied records always use automatic TTL, which the API reports as 1.
 - Fix: `ttl = var.cname_proxied ? 1 : 300`.
 
-## SSL mode didn't stick
+## Cloudflare's automatic SSL mode was still on
 
-- Symptom: Cloudflare kept its own SSL mode after apply.
-- Checks: automatic SSL/TLS mode was still on for the zone.
-- Cause: automatic mode overrides a mode set by hand or by the API.
+- Symptom: after apply the dashboard showed Full (strict), but with automatic mode enabled and another scan scheduled.
+- Checks: the encryption mode page had Automatic SSL/TLS selected.
+- Cause: the encryption mode and automatic mode are separate settings. A later scan could have changed the mode outside Terraform.
 - Fix: `ssl_automatic_mode = "custom"`.
 
 ## A literal variable name reached Terraform

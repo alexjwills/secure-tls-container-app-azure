@@ -1,4 +1,4 @@
-# Plans every pull request to main, and every push to main, when the infrastructure changes.
+# Plans every pull request to main, so the required check always reports, and every push to main when the infrastructure changes.
 trigger:
   branches:
     include: [main]
@@ -8,8 +8,6 @@ trigger:
 pr:
   branches:
     include: [main]
-  paths:
-    include: [infra, azure-pipelines.yml]
 
 pool:
   vmImage: ubuntu-24.04

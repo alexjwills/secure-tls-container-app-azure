@@ -74,4 +74,4 @@ The NCSC's post-quantum migration timeline starts with discovery by 2028: knowin
 
 - Results come from my PC's OpenSSL client. A browser that doesn't offer the hybrid group falls back to `X25519`.
 - I measured the Cloudflare to Azure leg from my PC, not from Cloudflare's edge. Azure refused ML-KEM outright, so Cloudflare can't negotiate it on that leg either.
-- The DS record for DNSSEC was waiting to be published at `.uk` when this was written.
+- The DS record for DNSSEC was published at `.uk` on 19th December 2026, and `1.1.1.1` returns the `ad` flag.
