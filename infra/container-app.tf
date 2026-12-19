@@ -7,7 +7,7 @@ resource "azurerm_log_analytics_workspace" "app" {
   tags                = local.tags
 }
 
-# The app's own identity: pulls its image and signs in to PostgreSQL. No passwords.
+# The app's own identity, used to sign in to PostgreSQL without a password. The sample image is public and needs no identity to pull.
 resource "azurerm_user_assigned_identity" "app" {
   name                = "id-secure-app-tf"
   location            = local.location
@@ -53,7 +53,7 @@ resource "azurerm_container_app" "app" {
     min_replicas = 0
     max_replicas = 1
 
-    # Microsoft's sample image until the app's own image replaces it on Friday.
+    # Microsoft's sample image, as a placeholder for the app's own image.
     container {
       name   = "app"
       image  = "mcr.microsoft.com/k8se/quickstart:latest"

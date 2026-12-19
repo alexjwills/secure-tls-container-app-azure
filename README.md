@@ -1,6 +1,6 @@
 # secure-tls-container-app-azure
 
-A small service on Azure Container Apps behind Cloudflare, with private PostgreSQL and Entra sign-in. I built it to cover the parts of a platform role I hadn't shown in my other repos: Azure DevOps, Cloudflare, certificates through to post-quantum key exchange, and a private database with no passwords. Everything is in Terraform, and every change goes through a pull request, a plan and an approval.
+A small service on Azure Container Apps behind Cloudflare, with private PostgreSQL and Entra sign-in. I built it to cover the parts of a platform role I hadn't shown in my other repos: Azure DevOps, Cloudflare, certificates through to post-quantum key exchange, and a private database with no passwords. The infrastructure is in Terraform, apart from one certificate binding. The first stages were applied from my PC. Once the pipeline was in place, code changes went through pull requests and every apply needed a plan and my approval.
 
 This is my own project in my own Azure subscription, not production.
 
@@ -24,7 +24,7 @@ Diagram sources are in `docs/diagrams/`.
 
 | Check | Result |
 | --- | --- |
-| Changes | Every change went through a pull request, a plan and my approval before apply. Nothing applied from my PC |
+| Changes | From pull request #1 onwards, every apply ran in the pipeline from a saved plan, after my approval. The DNS, network, app and certificate stages before it were applied from my PC |
 | Azure sign-in | Workload identity federation, no client secret |
 | App's database access | Insert and select worked. Delete and create table were refused |
 | Database exposure | No public endpoint, Entra sign-in only |
@@ -72,6 +72,7 @@ docs/                  detail, diagrams and screenshots
 - The pipeline can write to the whole `tfstate` container, which holds other projects' state too. An ABAC condition would limit it to this project's file.
 - Only the visitor-to-Cloudflare leg is post-quantum. Cloudflare to Azure uses `X25519`.
 - The certificate binding is one manual CLI step, because the provider can't set it.
+- The plan and apply stages share one service connection with Contributor on the resource group, and the approval only covers the apply stage. A separate read-only connection for plans would fix that, as in abac-azure-container-apps.
 - I approve my own changes. On a team, someone else would.
 - The app is a placeholder. A Python app that uses the database is next.
 
