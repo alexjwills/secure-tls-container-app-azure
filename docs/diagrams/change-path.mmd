@@ -1,0 +1,7 @@
+flowchart LR
+    BR[Branch] --> PR[Pull request]
+    PR --> PL[Plan in<br/>Azure Pipelines]
+    PL --> AP[Approval on<br/>prod environment]
+    AP --> APPLY[Apply the<br/>saved plan]
+    APPLY -->|"workload identity<br/>federation"| AZ[Azure]
+    APPLY -->|"zone-scoped token"| CF[Cloudflare]
