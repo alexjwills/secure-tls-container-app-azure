@@ -4,7 +4,7 @@
 
 ## Triggers
 
-Pull requests and pushes to `main` that change `infra/` or the pipeline file. Changes to docs don't start a run.
+Every pull request to `main` runs the plan stage, so the required check always reports, even for a docs-only change. Pushes to `main` only start a run when `infra/` or the pipeline file changed.
 
 ## Plan stage
 
