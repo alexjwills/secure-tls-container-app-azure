@@ -25,7 +25,7 @@ Diagram sources are in `docs/diagrams/`.
 | Check | Result |
 | --- | --- |
 | Changes | From pull request #1 onwards, every apply ran in the pipeline from a saved plan, after my approval. The DNS, network, app and certificate stages before it were applied from my PC |
-| Azure sign-in | Workload identity federation, no client secret |
+| Azure sign-in | Workload identity federation, no client secret. Read-only for the plan, Contributor for the apply |
 | App's database access | Insert and select worked. Delete and create table were refused |
 | Database exposure | No public endpoint, Entra sign-in only |
 | TLS | Full (strict), TLS 1.3 minimum, managed certificate on the custom domain |
@@ -44,7 +44,7 @@ Test job logs:
 
 Changes go through Azure Pipelines. Open a pull request that touches `infra/` and the pipeline plans it. Merge, approve the run on the `prod` environment, and the saved plan is applied.
 
-The pipeline needs a service connection called `sc-secure-app-tf` and a variable group called `vg-secure-app-tf`. The database is off by default. Setting `database_enabled` to `true` creates it, and setting it back to `false` destroys it.
+The pipeline needs two service connections, `sc-secure-app-plan-tf` for the plan and `sc-secure-app-tf` for the apply, a variable group called `vg-secure-app-tf`, and a Key Vault holding the Cloudflare edit token. `scripts/create-pipeline-access.sh` creates the vault and the plan identity. The database is off by default. Setting `database_enabled` to `true` creates it, and setting it back to `false` destroys it.
 
 ## Configuration
 
@@ -56,23 +56,26 @@ The pipeline needs a service connection called `sc-secure-app-tf` and a variable
 | `database_enabled` | Create PostgreSQL and the jobs | `false` |
 | `my_object_id`, `my_upn` | Me as a PostgreSQL admin | none |
 
-The Cloudflare token is read from `CLOUDFLARE_API_TOKEN`. In the pipeline it's a secret in the variable group.
+The Cloudflare token is read from `CLOUDFLARE_API_TOKEN`. The plan uses a read-only token from the variable group. The apply reads one with edit rights from Key Vault.
 
 ## Layout
 
 ```
 infra/                 Terraform
 azure-pipelines.yml    plan and apply
-scripts/               cert-inventory.sh
+scripts/               certificate inventory, and the pipeline's vault and plan identity
 docs/                  detail, diagrams and screenshots
 ```
 
 ## Known limitations
 
-- The pipeline can write to the whole `tfstate` container, which holds other projects' state too. An ABAC condition would limit it to this project's file.
+- The plan identity can read the whole `tfstate` container and the apply identity can write to it. It holds other projects' state too. An ABAC condition would limit both to this project's file.
+- The Key Vault and the plan identity sit outside Terraform, and nothing would flag a change to them. Importing them is next.
+- The plan identity can list container app secrets, because the provider asks for them on every refresh. The app has none today.
 - Only the visitor-to-Cloudflare leg is post-quantum. Cloudflare to Azure uses `X25519`.
 - The certificate binding is one manual CLI step, because the provider can't set it.
-- The plan and apply stages share one service connection with Contributor on the resource group, and the approval only covers the apply stage. A separate read-only connection for plans would fix that, as in abac-azure-container-apps.
+- The Cloudflare tokens expire on 31st March 2027 and are replaced by hand.
+- The pipeline checks formatting and validity, but doesn't run a linter or a security scanner yet.
 - I approve my own changes. On a team, someone else would.
 - The app is a placeholder. A Python app that uses the database is next.
 
