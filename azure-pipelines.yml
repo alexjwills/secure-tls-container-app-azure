@@ -36,7 +36,7 @@ stages:
           - task: AzureCLI@2
             displayName: terraform plan
             inputs:
-              azureSubscription: sc-secure-app-tf
+              azureSubscription: sc-secure-app-plan-tf # read-only: a pull request runs its own YAML
               scriptType: bash
               scriptLocation: inlineScript
               workingDirectory: infra
@@ -45,12 +45,13 @@ stages:
                 terraform init -input=false
                 terraform fmt -check -recursive
                 terraform validate
-                terraform plan -input=false -out=tfplan
+                # Can read the state but not write it, so it can't take the lock. Apply still does.
+                terraform plan -input=false -lock=false -out=tfplan
             env:
               TF_VAR_subscription_id: $(subscription_id)
               TF_VAR_cloudflare_zone_id: $(cloudflare_zone_id)
               TF_VAR_cname_proxied: $(cname_proxied)
-              CLOUDFLARE_API_TOKEN: $(cloudflare_api_token)
+              CLOUDFLARE_API_TOKEN: $(cloudflare_read_token)
               TF_IN_AUTOMATION: "true"
               TF_VAR_database_enabled: $(database_enabled)
               TF_VAR_my_object_id: $(my_object_id)
@@ -93,8 +94,11 @@ stages:
                     workingDirectory: infra
                     inlineScript: |
                       set -euo pipefail
+                      # Only the apply identity can read this secret. setsecret masks it in the logs.
+                      CLOUDFLARE_API_TOKEN=$(az keyvault secret show --vault-name kv-secure-app-ajw --name cloudflare-edit-token --query value -o tsv)
+                      echo "##vso[task.setsecret]$CLOUDFLARE_API_TOKEN"
+                      export CLOUDFLARE_API_TOKEN
                       terraform init -input=false
                       terraform apply -input=false "$(Pipeline.Workspace)/tfplan/tfplan"
                   env:
-                    CLOUDFLARE_API_TOKEN: $(cloudflare_api_token)
                     TF_IN_AUTOMATION: "true"  
