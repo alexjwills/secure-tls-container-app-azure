@@ -1,9 +1,9 @@
-# Plans every pull request to main, so the required check always reports, and every push to main when the infrastructure changes.
+# Plans every pull request to main, so the required check always reports, and every push to main when the app or the infrastructure changes.
 trigger:
   branches:
     include: [main]
   paths:
-    include: [infra, azure-pipelines.yml]
+    include: [app, infra, azure-pipelines.yml]
 
 pr:
   branches:
@@ -18,9 +18,86 @@ variables:
     value: "1.17.2"
   - name: terraform_sha256 # hash of the binary already on my PC, so a changed download is refused
     value: "dbfef0be43ba2117481be510d3b83a2d8cdfa6ae7ec69c5aeb04b3947956ff7e"
+  - name: grype_version
+    value: "0.122.1"
+  - name: grype_sha256 # from the release's checksums file
+    value: "f1ba7e2917ee1395618de20a98da0aa7c0fb1788927797651047c50502a37538"
+  - name: registry
+    value: "crsecureappajwtf"
 
 stages:
+  # Runs on every pull request and holds no Azure credentials.
+  - stage: Build
+    jobs:
+      - job: image
+        steps:
+          - script: docker build --platform linux/amd64 --tag secure-app:candidate app
+            displayName: Build the image
+
+          - script: |
+              set -euo pipefail
+              docker run --rm secure-app:candidate test -s /etc/ssl/certs/ca-certificates.crt
+              test "$(docker run --rm secure-app:candidate id -u)" -ne 0
+              docker run --detach --name smoke --publish 8080:8080 secure-app:candidate
+              curl --fail --silent --show-error --retry 10 --retry-delay 1 --retry-all-errors http://localhost:8080/health
+              docker rm --force smoke
+            displayName: Check it starts, isn't root and has root certificates
+
+          - script: |
+              set -euo pipefail
+              curl -fsSLo grype.tar.gz "https://github.com/anchore/grype/releases/download/v$(grype_version)/grype_$(grype_version)_linux_amd64.tar.gz"
+              echo "$(grype_sha256)  grype.tar.gz" | sha256sum -c -
+              tar -xzf grype.tar.gz grype
+              ./grype docker:secure-app:candidate --only-fixed --fail-on high
+            displayName: Scan with Grype (pinned, checksum checked)
+
+          - script: |
+              set -euo pipefail
+              docker save secure-app:candidate | gzip > "$(Build.ArtifactStagingDirectory)/image.tar.gz"
+            displayName: Save the scanned image
+
+          - publish: $(Build.ArtifactStagingDirectory)/image.tar.gz
+            artifact: image
+
+  - stage: Push
+    dependsOn: Build
+    # A stage of its own: the branch check covers every stage that names the connection, so naming it in Build would block pull requests.
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'), ne(variables['Build.Reason'], 'PullRequest'))
+    jobs:
+      - job: push
+        steps:
+          - checkout: self
+          - download: current
+            artifact: image
+
+          - task: AzureCLI@2
+            name: image
+            displayName: Push the scanned image
+            inputs:
+              azureSubscription: sc-secure-app-push-tf # can write images to one registry, main only
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                set -euo pipefail
+                # Git's hash of the app folder: same files, same tag, so an infra-only change doesn't release a new image.
+                TAG=$(git rev-parse --short=12 HEAD:app)
+                IMAGE="$(registry).azurecr.io/secure-app"
+                az acr login --name "$(registry)"
+                if az acr repository show --name "$(registry)" --image "secure-app:$TAG" -o none 2>/dev/null; then
+                  echo "secure-app:$TAG is already in the registry"
+                else
+                  docker load --input "$(Pipeline.Workspace)/image/image.tar.gz"
+                  docker tag secure-app:candidate "$IMAGE:$TAG"
+                  docker push "$IMAGE:$TAG"
+                fi
+                DIGEST=$(az acr repository show --name "$(registry)" --image "secure-app:$TAG" --query digest -o tsv)
+                test -n "$DIGEST"
+                echo "##vso[task.setvariable variable=ref;isOutput=true]$IMAGE@$DIGEST"
+
   - stage: Plan
+    dependsOn: [Build, Push]
+    # Push is skipped on a pull request, and a skipped stage doesn't count as a success.
+    condition: and(eq(dependencies.Build.result, 'Succeeded'), or(eq(dependencies.Push.result, 'Succeeded'), and(eq(variables['Build.Reason'], 'PullRequest'), eq(dependencies.Push.result, 'Skipped'))))
     jobs:
       - job: plan
         steps:
@@ -60,7 +137,7 @@ stages:
           - publish: infra/tfplan
             artifact: tfplan
             displayName: Save the plan for the apply stage
-  
+
   - stage: Apply
     dependsOn: Plan
     # Only after a merge to main: pull requests stop at the plan.
@@ -101,4 +178,4 @@ stages:
                       terraform init -input=false
                       terraform apply -input=false "$(Pipeline.Workspace)/tfplan/tfplan"
                   env:
-                    TF_IN_AUTOMATION: "true"  
+                    TF_IN_AUTOMATION: "true"
