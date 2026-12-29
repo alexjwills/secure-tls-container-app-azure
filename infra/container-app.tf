@@ -24,7 +24,7 @@ resource "azurerm_container_app_environment" "app" {
   log_analytics_workspace_id = azurerm_log_analytics_workspace.app.id
   tags                       = local.tags
 
-  # Consumption only: no fixed charge, and apps can scale to zero.
+  # Consumption only, so apps can scale to zero.
   workload_profile {
     name                  = "Consumption"
     workload_profile_type = "Consumption"
