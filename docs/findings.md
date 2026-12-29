@@ -57,3 +57,19 @@ Faults I hit while building this, in the order they came up.
 - Checks: Azure had set `Consumption` on them.
 - Cause: in a workload profiles environment, Azure fills in the profile if Terraform doesn't.
 - Fix: `workload_profile_name = "Consumption"` on both jobs.
+
+## A request failed with a 524 during a release
+
+- Symptom: straight after an apply that changed the app's settings, one request to `/` returned a 524. Cloudflare had connected and got no answer in about 100 seconds. The next request, to `/visits`, answered at once.
+- Checks: three more requests to `/` took about 0.13 seconds each. The page doesn't use the database. The system logs (`ContainerAppSystemLogs_CL`) gave the order of events:
+
+| Time | Event |
+| --- | --- |
+| 13:57:04 | New revision created. The old one, scaled to zero, still had all the traffic |
+| 13:57:49 | A replica was scheduled for the old revision |
+| 13:58:10 | Traffic moved to the new revision |
+| 13:58:11 | Old revisions being deactivated |
+| 13:58:31 | The old revision's container started |
+
+- Cause: most likely the request woke the old revision, which was retired before it could answer. The logs show the sequence but not which request started the replica.
+- Fix: not applied yet. `min_replicas = 1` would keep the old revision able to answer during the change, and means paying for a replica all the time.

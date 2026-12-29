@@ -12,6 +12,15 @@
 | `-lock=false` on the plan | The plan identity can't write to the state container, and a lock is a write | A plan made during an apply could be out of date |
 | Two Cloudflare tokens, with the edit one in Key Vault | A pull request can only reach the read-only one. Reads of the edit token are logged | Both need replacing by hand before they expire |
 | Vault and plan identity by script, not Terraform | The pipeline can't create what it signs in with, and the secret's value stays out of state | Terraform won't notice changes to them until they're imported |
+| A third identity for pushing images | Whoever can push decides what runs. It can write to one registry, from `main` only | Another connection and identity to look after |
+| Push in its own pipeline stage | A connection's checks apply to the whole stage. In the build stage it would block every pull request | The image is passed between stages as a file |
+| Push the image that was scanned | The build stage saves the image and the push stage uploads that file, as with the saved plan | A larger artifact on each run |
+| Tag by Git's hash of `app/`, deploy by digest | Unchanged app files reuse the existing image, and a digest can't be moved | Tags aren't readable version numbers |
+| Repository permissions mode on the registry | Owner and Contributor manage the registry without reaching the images | `AcrPull` and `AcrPush` don't work in this mode. It uses the newer Repository Reader and Writer roles |
+| The apply identity can grant one role to one identity | Terraform manages the app's pull role, and the pipeline can't grant itself anything | If the app's identity is rebuilt, the condition needs updating |
+| Grype for image scanning, pinned and checksum checked | Chosen over Trivy, which had malicious releases published in March 2026 | A new high-severity finding with a fix can block an unrelated pull request |
+| Readiness doesn't check the database | Every replica shares it. They would all fail together and take down pages that don't need it | A database fault has to be noticed another way |
+| `verify-full`, not `require` | The token is the password. The app checks who the server is before sending it | The image needs the right root certificates |
 | Entra-only PostgreSQL with no public access | No passwords to leak and nothing to reach from the internet | Setting up roles needs a job inside the VNet |
 | A separate identity for database admin | The app's identity never gets admin rights | One more identity to manage |
 | Database behind a switch, off by default | It's the only real cost | Each test means a create and a destroy |
