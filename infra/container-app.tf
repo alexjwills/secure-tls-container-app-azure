@@ -71,6 +71,21 @@ resource "azurerm_container_app" "app" {
         value = azurerm_user_assigned_identity.app.client_id
       }
 
+      # Only set while the database exists. Without PGHOST the app answers 503 on /visits.
+      dynamic "env" {
+        for_each = var.database_enabled ? {
+          PGHOST        = azurerm_postgresql_flexible_server.db[0].fqdn
+          PGDATABASE    = azurerm_postgresql_flexible_server_database.app[0].name
+          PGUSER        = azurerm_user_assigned_identity.app.name
+          PGSSLMODE     = "verify-full"
+          PGSSLROOTCERT = "/etc/ssl/certs/ca-certificates.crt"
+        } : {}
+        content {
+          name  = env.key
+          value = env.value
+        }
+      }
+
       # Neither probe checks the database: restarting the app wouldn't fix it, and / still works without it.
       liveness_probe {
         transport               = "HTTP"

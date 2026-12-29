@@ -109,7 +109,7 @@ resource "azurerm_container_app_job" "db_setup" {
   template {
     container {
       name    = "psql"
-      image   = "docker.io/library/postgres:17-alpine"
+      image   = local.psql_image
       cpu     = 0.25
       memory  = "0.5Gi"
       command = ["/bin/sh", "-c"]
@@ -127,6 +127,14 @@ resource "azurerm_container_app_job" "db_setup" {
         name  = "CLIENT_ID"
         value = azurerm_user_assigned_identity.db_admin[0].client_id
       }
+      env {
+        name  = "PGSSLMODE"
+        value = "verify-full"
+      }
+      env {
+        name  = "PGSSLROOTCERT"
+        value = "/etc/ssl/certs/ca-certificates.crt"
+      }
     }
   }
 
@@ -135,13 +143,16 @@ resource "azurerm_container_app_job" "db_setup" {
 }
 
 locals {
+  # Only used for psql. Pinned by digest: this is 17-alpine on 29th December 2026.
+  psql_image = "docker.io/library/postgres@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325"
+
   # Gets a PostgreSQL token from the job's managed identity and uses it as the password; nothing is stored.
   db_setup_script = <<-EOT
     set -eu
     TOKEN=$(wget -qO- --header "X-IDENTITY-HEADER: $IDENTITY_HEADER" \
       "$IDENTITY_ENDPOINT?resource=https://ossrdbms-aad.database.windows.net&api-version=2019-08-01&client_id=$CLIENT_ID" \
       | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p')
-    export PGPASSWORD="$TOKEN" PGSSLMODE=require
+    export PGPASSWORD="$TOKEN"
 
     psql -d postgres -tAc "select 1 from pg_roles where rolname = 'id-secure-app-tf'" | grep -q 1 \
       || psql -d postgres -v ON_ERROR_STOP=1 -c "select * from pgaadauth_create_principal('id-secure-app-tf', false, false);"
@@ -186,7 +197,7 @@ resource "azurerm_container_app_job" "db_test" {
   template {
     container {
       name    = "psql"
-      image   = "docker.io/library/postgres:17-alpine"
+      image   = local.psql_image
       cpu     = 0.25
       memory  = "0.5Gi"
       command = ["/bin/sh", "-c"]
@@ -204,6 +215,14 @@ resource "azurerm_container_app_job" "db_test" {
         name  = "CLIENT_ID"
         value = azurerm_user_assigned_identity.app.client_id
       }
+      env {
+        name  = "PGSSLMODE"
+        value = "verify-full"
+      }
+      env {
+        name  = "PGSSLROOTCERT"
+        value = "/etc/ssl/certs/ca-certificates.crt"
+      }
     }
   }
 
@@ -211,28 +230,30 @@ resource "azurerm_container_app_job" "db_test" {
 }
 
 locals {
-  # Signs in as the app's identity; each refused action must be refused, or the test fails.
+  # Signs in as the app's identity. Each refusal has to come from PostgreSQL, or the test fails.
   db_test_script = <<-EOT
     set -eu
     TOKEN=$(wget -qO- --header "X-IDENTITY-HEADER: $IDENTITY_HEADER" \
       "$IDENTITY_ENDPOINT?resource=https://ossrdbms-aad.database.windows.net&api-version=2019-08-01&client_id=$CLIENT_ID" \
       | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p')
-    export PGPASSWORD="$TOKEN" PGSSLMODE=require
+    export PGPASSWORD="$TOKEN"
+
+    # Passes only when PostgreSQL itself says permission denied. A typo, a lost connection or an expired token fails the test.
+    must_be_refused() {
+      if OUT=$(psql -d appdb -v ON_ERROR_STOP=1 -c "$2" 2>&1); then
+        echo "UNEXPECTED: $1 was allowed"; exit 1
+      fi
+      echo "$OUT"
+      case "$OUT" in
+        *"permission denied"*) echo "$1 refused, as expected" ;;
+        *) echo "UNEXPECTED: $1 failed for another reason"; exit 1 ;;
+      esac
+    }
 
     psql -d appdb -v ON_ERROR_STOP=1 -c "INSERT INTO visits (host) VALUES ('job-db-test');"
     echo "rows in visits: $(psql -d appdb -tAc 'SELECT count(*) FROM visits;')"
-
-    if psql -d appdb -v ON_ERROR_STOP=1 -c "DELETE FROM visits;" 2>&1; then
-      echo "UNEXPECTED: delete was allowed"; exit 1
-    else
-      echo "delete refused, as expected"
-    fi
-
-    if psql -d appdb -v ON_ERROR_STOP=1 -c "CREATE TABLE not_allowed (id int);" 2>&1; then
-      echo "UNEXPECTED: create table was allowed"; exit 1
-    else
-      echo "create table refused, as expected"
-    fi
+    must_be_refused "delete" "DELETE FROM visits;"
+    must_be_refused "create table" "CREATE TABLE not_allowed (id int);"
     echo "test complete"
   EOT
 }
