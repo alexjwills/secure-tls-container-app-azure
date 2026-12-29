@@ -58,3 +58,13 @@ variable "my_object_id" {
 variable "my_upn" {
   type = string
 }
+
+# The full image reference, ending in its digest. The pipeline works it out, so it isn't in the variable group.
+variable "app_image" {
+  type = string
+
+  validation {
+    condition     = length(var.app_image) > 0 && !startswith(var.app_image, "$(")
+    error_message = "app_image is empty or still a pipeline placeholder."
+  }
+}
