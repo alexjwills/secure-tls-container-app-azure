@@ -100,6 +100,8 @@ stages:
     condition: and(eq(dependencies.Build.result, 'Succeeded'), or(eq(dependencies.Push.result, 'Succeeded'), and(eq(variables['Build.Reason'], 'PullRequest'), eq(dependencies.Push.result, 'Skipped'))))
     jobs:
       - job: plan
+        variables:
+          pushed_image: $[ stageDependencies.Push.push.outputs['image.ref'] ]
         steps:
           - script: |
               set -euo pipefail
@@ -119,6 +121,14 @@ stages:
               workingDirectory: infra
               inlineScript: |
                 set -euo pipefail
+                if [ "$(Build.Reason)" = "PullRequest" ]; then
+                  # Nothing has been pushed yet, so plan with the image that's running now.
+                  TF_VAR_app_image=$(az containerapp show --name ca-secure-app-tf --resource-group rg-secure-app-tf --query "properties.template.containers[0].image" -o tsv)
+                else
+                  TF_VAR_app_image="$PUSHED_IMAGE"
+                fi
+                export TF_VAR_app_image
+                echo "Planning with $TF_VAR_app_image"
                 terraform init -input=false
                 terraform fmt -check -recursive
                 terraform validate
@@ -133,6 +143,7 @@ stages:
               TF_VAR_database_enabled: $(database_enabled)
               TF_VAR_my_object_id: $(my_object_id)
               TF_VAR_my_upn: $(my_upn)
+              PUSHED_IMAGE: $(pushed_image)
 
           - publish: infra/tfplan
             artifact: tfplan

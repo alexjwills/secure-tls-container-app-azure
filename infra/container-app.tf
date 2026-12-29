@@ -7,7 +7,7 @@ resource "azurerm_log_analytics_workspace" "app" {
   tags                = local.tags
 }
 
-# The app's own identity, used to sign in to PostgreSQL without a password. The sample image is public and needs no identity to pull.
+# The app's own identity. It pulls the image and signs in to PostgreSQL, with no password for either.
 resource "azurerm_user_assigned_identity" "app" {
   name                = "id-secure-app-tf"
   location            = local.location
@@ -49,28 +49,59 @@ resource "azurerm_container_app" "app" {
     identity_ids = [azurerm_user_assigned_identity.app.id]
   }
 
+  # Pull with the managed identity, no registry password
+  registry {
+    server   = azurerm_container_registry.app.login_server
+    identity = azurerm_user_assigned_identity.app.id
+  }
+
   template {
     min_replicas = 0
     max_replicas = 1
 
-    # Microsoft's sample image, as a placeholder for the app's own image.
     container {
       name   = "app"
-      image  = "mcr.microsoft.com/k8se/quickstart:latest"
+      image  = var.app_image
       cpu    = 0.25
       memory = "0.5Gi"
+
+      # Picks which identity the code signs in as. Grants nothing.
+      env {
+        name  = "AZURE_CLIENT_ID"
+        value = azurerm_user_assigned_identity.app.client_id
+      }
+
+      # Neither probe checks the database: restarting the app wouldn't fix it, and / still works without it.
+      liveness_probe {
+        transport               = "HTTP"
+        path                    = "/health"
+        port                    = 8080
+        interval_seconds        = 10
+        failure_count_threshold = 3
+      }
+
+      readiness_probe {
+        transport               = "HTTP"
+        path                    = "/health"
+        port                    = 8080
+        interval_seconds        = 5
+        failure_count_threshold = 3
+      }
     }
   }
 
   ingress {
     external_enabled = true
-    target_port      = 80
+    target_port      = 8080
 
     traffic_weight {
       latest_revision = true
       percentage      = 100
     }
   }
+
+  # No reference links the app to its pull role, so make the order explicit
+  depends_on = [azurerm_role_assignment.app_acr_pull]
 }
 
 output "app_default_fqdn" {
