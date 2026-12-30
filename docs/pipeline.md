@@ -16,7 +16,7 @@ Every pull request to `main` runs the build and plan stages, and the required ch
 ## Build stage
 
 1. Builds the image for `linux/amd64`.
-2. Starts it and calls `/health`. Also checks that it isn't running as root and that the root certificates are there.
+2. Starts it and loads `/health` and `/`. The first is what the probes use and the second is what visitors open. Also checks that it isn't running as root and that the root certificates are there.
 3. Scans it with Grype, downloaded at a pinned version and checked against its SHA256. A high or critical vulnerability with a fix available fails the run.
 4. Saves the image as an artifact.
 
@@ -73,3 +73,9 @@ Contributor can't create role assignments. The apply identity also has Role Base
 Every Terraform variable except `app_image` is in the `vg-secure-app-tf` variable group and mapped into the job as `TF_VAR_...`. A variable missing from the group isn't left empty. The literal text `$(name)` gets passed instead, so each new variable needs adding to the group. `app_image` is worked out on each run and refuses an empty value or a leftover placeholder.
 
 `cloudflare_read_token` is a secret variable, mapped to `CLOUDFLARE_API_TOKEN` in the plan stage only. The edit token isn't in the group. Both tokens are limited to one zone.
+
+## Rolling back
+
+The [runbook](runbook.md) has the commands. I copy the last good revision by hand to get the page back, then revert the pull request. Until the revert is merged, any other merge would release the fault again.
+
+After the revert, `app/` has the same Git hash as before and the push stage reuses the image that's already in the registry. The plan on `main` then shows no changes, which confirms the code matches what's running. A pull request's plan can't show that, because it plans with the running image.

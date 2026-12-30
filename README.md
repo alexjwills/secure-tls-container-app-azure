@@ -20,12 +20,13 @@ Diagram sources are in `docs/diagrams/`.
 - A user-assigned managed identity for the app, and a separate one for database admin.
 - PostgreSQL flexible server with public access and password sign-in off, a private DNS zone, and two Container Apps jobs that set up and test database access.
 - Cloudflare DNS records, zone settings and DNSSEC.
+- An alert that emails me when 5 or more requests fail within 5 minutes.
 
 ## Results
 
 | Check | Result |
 | --- | --- |
-| Changes | From pull request #1 onwards, every apply ran in the pipeline from a saved plan, after my approval. The DNS, network, app and certificate stages before it were applied from my PC |
+| Changes | From pull request #1 onwards, every apply ran in the pipeline from a saved plan, after my approval. The DNS, network, app and certificate stages before it were applied from my PC. I made one change by hand on 30th December, rolling back a practice bad release, and reverted the code straight afterwards |
 | Azure sign-in | Workload identity federation, no client secret. One identity each for the plan, the push and the apply |
 | App | `/` and `/health` work with no database. `/visits` adds a row and shows the count, signed in to PostgreSQL as the app's managed identity |
 | Image | Built and scanned on every pull request. Pushed from `main` only, by an identity that can't do anything else |
@@ -34,6 +35,9 @@ Diagram sources are in `docs/diagrams/`.
 | TLS | Full (strict), TLS 1.3 minimum, managed certificate on the custom domain |
 | Post-quantum | `X25519MLKEM768` between visitors and Cloudflare |
 | DNSSEC | DS record published at the `.uk` registry, validated with the `ad` flag |
+| Alert | Fired just under 4 minutes after the first failure, in a test and again in the practice incident |
+| Rollback | A practice bad release was out for 6 minutes from first error to recovery ([review](docs/incidents/2026-12-30-practice-bad-release.md)) |
+| Failed request during a release | Reproduced on purpose, then prevented by keeping one replica awake ([Findings](docs/findings.md)) |
 
 `/visits` before and after the setup job:
 
@@ -62,6 +66,7 @@ The pipeline needs three service connections (`sc-secure-app-plan-tf`, `sc-secur
 | `cname_proxied` | Send traffic through Cloudflare's proxy | `false` |
 | `database_enabled` | Create PostgreSQL and the jobs | `false` |
 | `my_object_id`, `my_upn` | Me as a PostgreSQL admin | none |
+| `alert_email` | Where alerts are sent. Marked sensitive | none |
 | `app_image` | The image to run, ending in its digest. Worked out by the pipeline on each run | none |
 
 The Cloudflare token is read from `CLOUDFLARE_API_TOKEN`. The plan uses a read-only token from the variable group. The apply reads one with edit rights from Key Vault.
@@ -72,14 +77,15 @@ The Cloudflare token is read from `CLOUDFLARE_API_TOKEN`. The plan uses a read-o
 app/                   the Python app and its Dockerfile
 infra/                 Terraform
 azure-pipelines.yml    build, push, plan and apply
-scripts/               certificate inventory, and the pipeline's identities and vault
-docs/                  detail, diagrams and screenshots
+scripts/               certificate inventory, a site watcher, and the pipeline's identities and vault
+docs/                  detail, runbook, incident reviews, diagrams and screenshots
 ```
 
 ## Known limitations
 
 - The plan identity can read the whole `tfstate` container and the apply identity can write to it. It holds other projects' state too. An ABAC condition would limit both to this project's file.
-- The app scales to zero. The first visitor after a quiet spell waits for it to start, and one request failed with a 524 during a release ([Findings](docs/findings.md)). Keeping one replica running should avoid both, at a cost.
+- The app scales to zero. The first visitor after a quiet spell waits for it to start, and a request that arrives during a release can fail with a 524. One replica kept running would prevent both for about £4.40 a month when idle. I tested that and turned it off again, because nobody depends on this app.
+- The alert counts failures that Azure sees. It misses errors made by Cloudflare, such as a 524, and stays quiet if no traffic arrives at all. A check from outside would cover both.
 - `/visits` is public and writes a row on every request, bots included.
 - The app's own Azure address still answers, which bypasses Cloudflare. Production would limit ingress to Cloudflare.
 - The registry can be reached from the internet, though nothing gets in without an Entra token and a role. A private endpoint needs the Premium tier.
@@ -97,5 +103,8 @@ docs/                  detail, diagrams and screenshots
 - [Pipeline](docs/pipeline.md)
 - [Database access](docs/database.md)
 - [Post-quantum](docs/post-quantum.md)
+- [Runbook](docs/runbook.md)
+- [Incident review: a 524 during a release](docs/incidents/2026-12-29-524-during-a-release.md)
+- [Incident review: practice bad release](docs/incidents/2026-12-30-practice-bad-release.md)
 - [Findings](docs/findings.md)
 - [Decisions](docs/decisions.md)
