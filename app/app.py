@@ -25,7 +25,8 @@ def connect():
 
 @app.get("/")
 def home():
-    return f"{os.environ['WELCOME_MESSAGE']} from {socket.gethostname()}\n"
+    return f"Hello from {socket.gethostname()}\n"
+
 
 @app.get("/health")
 def health():
