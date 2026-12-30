@@ -40,6 +40,7 @@ stages:
               test "$(docker run --rm secure-app:candidate id -u)" -ne 0
               docker run --detach --name smoke --publish 8080:8080 secure-app:candidate
               curl --fail --silent --show-error --retry 10 --retry-delay 1 --retry-all-errors http://localhost:8080/health
+              curl --fail --silent --show-error http://localhost:8080/ # the page visitors open, not only the health check
               docker rm --force smoke
             displayName: Check it starts, isn't root and has root certificates
 

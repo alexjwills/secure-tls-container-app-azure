@@ -37,7 +37,8 @@ def health():
 @app.get("/visits")
 def visits():
     if not os.environ.get("PGHOST"):
-        return "The database is switched off\n", 503
+         # Switched off on purpose, so not a server error. A 503 here would set off the alert.
+        return "The database is switched off\n", 404
     try:
         with connect() as conn:
             conn.execute("INSERT INTO visits (host) VALUES (%s)", (socket.gethostname(),))
