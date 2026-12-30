@@ -57,7 +57,7 @@ resource "azurerm_container_app" "app" {
   }
 
   template {
-    min_replicas = 0
+    min_replicas = 1 # always one copy awake so a release never retires a sleeping one.
     max_replicas = 1
 
     container {
