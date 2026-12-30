@@ -143,6 +143,7 @@ stages:
               TF_VAR_database_enabled: $(database_enabled)
               TF_VAR_my_object_id: $(my_object_id)
               TF_VAR_my_upn: $(my_upn)
+              TF_VAR_alert_email: $(alert_email)
               PUSHED_IMAGE: $(pushed_image)
 
           - publish: infra/tfplan
