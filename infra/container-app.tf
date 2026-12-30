@@ -41,6 +41,7 @@ resource "azurerm_container_app" "app" {
   container_app_environment_id = azurerm_container_app_environment.app.id
   resource_group_name          = azurerm_resource_group.app.name
   revision_mode                = "Single"
+  max_inactive_revisions       = 10 # the provider sends 0 if this is missing, which leaves nothing to roll back to
   workload_profile_name        = "Consumption"
   tags                         = local.tags
 
