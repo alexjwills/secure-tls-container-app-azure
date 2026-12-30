@@ -19,7 +19,12 @@
 | Repository permissions mode on the registry | Owner and Contributor manage the registry without reaching the images | `AcrPull` and `AcrPush` don't work in this mode. It uses the newer Repository Reader and Writer roles |
 | The apply identity can grant one role to one identity | Terraform manages the app's pull role, and the pipeline can't grant itself anything | If the app's identity is rebuilt, the condition needs updating |
 | Grype for image scanning, pinned and checksum checked | Chosen over Trivy, which had malicious releases published in March 2026 | A new high-severity finding with a fix can block an unrelated pull request |
-| Readiness doesn't check the database | Every replica shares it. They would all fail together and take down pages that don't need it | A database fault has to be noticed another way |
+| Readiness doesn't check the database | Every replica shares it. They would all fail together and take down pages that don't need it | The alert has to catch a database fault, through the 503s on `/visits` |
+| Alert on a count of failures, not a percentage | With little traffic, one failure in three requests looks like a 33% outage | A busy service would alert on how fast its error budget is going |
+| Objective of 99.5% of requests succeeding over 30 days | About three and a half hours of failure a month, which is realistic for one person and one replica | Not high enough for a service people rely on |
+| Roll back by hand, then revert | Visitors wait for one command, not a whole pipeline run | For a few minutes the cloud is ahead of the code |
+| `min_replicas = 0` | Nobody depends on this app | A request during a release can fail. For a real service I'd pay the £4.40 a month and set it to 1 |
+| Keep 10 old revisions | A rollback copies one. Inactive revisions aren't billed | None |
 | `verify-full`, not `require` | The token is the password. The app checks who the server is before sending it | The image needs the right root certificates |
 | Entra-only PostgreSQL with no public access | No passwords to leak and nothing to reach from the internet | Setting up roles needs a job inside the VNet |
 | A separate identity for database admin | The app's identity never gets admin rights | One more identity to manage |

@@ -60,7 +60,7 @@ Faults I hit while building this, in the order they came up.
 
 ## A request failed with a 524 during a release
 
-- Symptom: straight after an apply that changed the app's settings, one request to `/` returned a 524. Cloudflare had connected and got no answer in about 100 seconds. The next request, to `/visits`, answered at once.
+- Symptom: straight after an apply that changed the app's settings, one request to `/` returned a 524. Cloudflare had connected and got no answer within its limit. The next request, to `/visits`, answered at once.
 - Checks: three more requests to `/` took about 0.13 seconds each. The page doesn't use the database. The system logs (`ContainerAppSystemLogs_CL`) gave the order of events:
 
 | Time | Event |
@@ -72,4 +72,32 @@ Faults I hit while building this, in the order they came up.
 | 13:58:31 | The old revision's container started |
 
 - Cause: most likely the request woke the old revision, which was retired before it could answer. The logs show the sequence but not which request started the replica.
-- Fix: not applied yet. `min_replicas = 1` would keep the old revision able to answer during the change, and means paying for a replica all the time.
+- Test: on 30th December I released twice and sent one request 40 seconds after each new revision appeared.
+
+| | `min_replicas = 0` | `min_replicas = 1` |
+| --- | --- | --- |
+| Result | 524 after 125 seconds | 200 after 0.18 seconds |
+| Answered by | Nothing. Azure began starting a replica of the old revision 2 seconds after the request | The old revision |
+
+- Fix: `min_replicas = 1`. I set it back to 0 afterwards, because this app has no visitors to protect. One test each way supports the cause without guaranteeing it.
+
+## No old revisions to roll back to
+
+- Symptom: before a release I listed every revision, and only the current one was there.
+- Checks: `maxInactiveRevisions` on the live app was 0. Azure's documentation gives a default of 100.
+- Cause: `max_inactive_revisions` wasn't in my Terraform. azurerm 5.15 sends 0 when it's missing.
+- Fix: set it to 10. It was needed the same day, when I rolled back by copying an old revision.
+
+## A bad release passed every check
+
+- Symptom: on 30th December the home page returned 500 straight after a release. This was a practice incident with a known fault.
+- Checks: the build, both probes and the traffic switch had all passed. The app's log had `KeyError: 'WELCOME_MESSAGE'` 168 times, the same number of failures I counted from outside.
+- Cause: the code read a setting that didn't exist in Azure. Every check called `/health`, which doesn't use it.
+- Fix: the build now loads `/` as well. With the same fault put back, the new check fails.
+
+## The alert fired when nothing was wrong
+
+- Symptom: ten visits to `/visits` set off the alert.
+- Checks: the database was switched off, as intended.
+- Cause: a page that was off on purpose returned a 503, which counts as a server error.
+- Fix: it returns a 404 when the database is switched off. A database that fails still gives a 503.

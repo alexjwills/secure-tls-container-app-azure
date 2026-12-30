@@ -57,7 +57,7 @@ resource "azurerm_container_app" "app" {
   }
 
   template {
-    min_replicas = 1 # always one copy awake so a release never retires a sleeping one.
+    min_replicas = 0 # sleeps when quiet, because nobody depends on it. 1 avoids a failed request during a release: docs/findings.md
     max_replicas = 1
 
     container {
@@ -72,7 +72,7 @@ resource "azurerm_container_app" "app" {
         value = azurerm_user_assigned_identity.app.client_id
       }
 
-      # Only set while the database exists. Without PGHOST the app answers 503 on /visits.
+      # Only set while the database exists. Without PGHOST the app answers 404 on /visits.
       dynamic "env" {
         for_each = var.database_enabled ? {
           PGHOST        = azurerm_postgresql_flexible_server.db[0].fqdn

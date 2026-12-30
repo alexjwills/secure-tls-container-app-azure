@@ -36,7 +36,7 @@ Both jobs log to Log Analytics. I read the results with KQL on `ContainerAppCons
 `/visits` signs in as `id-secure-app-tf`, adds a row and returns the count.
 
 - The app asks for a token on every connection. The Azure library reuses the current one until it's close to expiring. A token fetched once at start-up would stop working after an hour or less.
-- Terraform sets the `PG...` environment variables only while the database exists. Without them the app returns a 503 on `/visits`, and the other pages carry on.
+- Terraform sets the `PG...` environment variables only while the database exists. Without them the app returns a 404 on `/visits`, and the other pages carry on. If the database exists and can't be reached, it's a 503.
 - No password or token is stored in the image, the settings or the state.
 
 ## Checking the server
